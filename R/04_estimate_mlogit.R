@@ -127,11 +127,20 @@ avg_marginal_effect <- function(fit, var, h = NULL) {
   matrix(ame, ncol = 1, dimnames = list(names(ame), var))
 }
 
-#' Count R2 and Change Count R2 for a fitted multinom.
+#' Count R2, Adjusted Count R2 and Change Count R2 for a fitted multinom.
 #'
-#' Predicted outcome = argmax predicted probability. Count R2 = share of all rows predicted
-#' correctly; Change Count R2 = share of ACTUAL changes (up or down) predicted as the right change.
-#' @return list(count_r2, change_count_r2, up_r2, down_r2, n).
+#' Predicted outcome = argmax predicted probability.
+#'   count_r2        = share of all rows predicted correctly (DG "Count R2", Table 4).
+#'   adj_count_r2    = DG "Adjusted Count R2" = (N_correct - N_mode) / (N - N_mode), where N_mode is
+#'                     the count of the most frequent ACTUAL category (here almost always "no
+#'                     change"). This is the share correctly predicted BEYOND the naive rule of always
+#'                     predicting the mode, so it is ~0 for a model that only ever predicts no-change
+#'                     and rises as the Haz/Micro blocks let the model call actual changes. It is the
+#'                     measure the DG decomposition (Table 4) attributes across blocks, and is the
+#'                     default metric in 05_decomposition.R. Can be negative (worse than the mode).
+#'   change_count_r2 = share of ACTUAL changes (up or down) predicted as the right change -- a
+#'                     "changes-only" diagnostic, retained alongside the DG measure.
+#' @return list(count_r2, adj_count_r2, change_count_r2, up_r2, down_r2, n).
 count_r2 <- function(fit) {
   d <- attr(fit, "model_data")
   probs <- stats::predict(fit, newdata = d, type = "probs")
@@ -140,12 +149,16 @@ count_r2 <- function(fit) {
   actual <- as.character(d$outcome_f)
   chg <- actual %in% c("up", "down")
   up  <- actual == "up"; dn <- actual == "down"
+  n <- length(actual)
+  n_mode <- if (n) max(table(actual)) else 0L       # size of the most frequent actual category
+  n_correct <- sum(pred == actual)
   list(
     count_r2        = mean(pred == actual),
+    adj_count_r2    = if (n > n_mode) (n_correct - n_mode) / (n - n_mode) else NA_real_,
     change_count_r2 = if (any(chg)) mean(pred[chg] == actual[chg]) else NA_real_,
     up_r2           = if (any(up)) mean(pred[up] == "up") else NA_real_,
     down_r2         = if (any(dn)) mean(pred[dn] == "down") else NA_real_,
-    n               = nrow(d)
+    n               = n
   )
 }
 
@@ -162,11 +175,47 @@ run_dg_specs <- function(data, blocks, bootstrap_B = 0L, seed = 1L) {
     r <- count_r2(f)
     data.frame(spec = nm, n = r$n, edf = f$edf,
                logLik = as.numeric(stats::logLik(f)), AIC = stats::AIC(f),
-               count_r2 = r$count_r2, change_count_r2 = r$change_count_r2,
+               count_r2 = r$count_r2, adj_count_r2 = r$adj_count_r2,
+               change_count_r2 = r$change_count_r2,
                up_r2 = r$up_r2, down_r2 = r$down_r2, row.names = NULL)
   }, names(fits), fits))
   se_full <- if (bootstrap_B > 0L) cluster_bootstrap_se(fits$S4_Full, B = bootstrap_B, seed = seed) else NULL
   list(fits = fits, summary = summ, se_full = se_full)
+}
+
+#' DG robustness: binary probit models for the price outcome (Appendix E, Tables 6-7).
+#'
+#' DG supplement the multinomial logit with simple probits. `type` selects the binary outcome:
+#'   "change" -> 1 if the firm changed price (up OR down), 0 if no change (Table 6);
+#'   "up"     -> 1 if price up,   0 otherwise (Table 7, increase equation);
+#'   "down"   -> 1 if price down, 0 otherwise (Table 7, decrease equation).
+#' The right-hand side is taken from `formula` (e.g. a dg_formula(blocks, which=...)); its response is
+#' ignored and replaced by the chosen binary outcome. Fit with base-R glm(binomial(probit)); pair with
+#' cluster_bootstrap_se()-style firm resampling for clustered inference if needed.
+#'
+#' @return a glm object with the model data / cluster / outcome type stashed as attributes.
+fit_probit <- function(data, formula, type = c("change", "up", "down"), cluster = "CompanyID") {
+  type <- match.arg(type)
+  vars <- all.vars(formula)
+  keep <- intersect(unique(c(vars, cluster, "outcome_f", "sector", "Survey")), names(data))
+  d <- data[, keep, drop = FALSE]
+  rhs_vars <- intersect(all.vars(stats::delete.response(stats::terms(formula))), names(d))
+  need <- unique(c(rhs_vars, "outcome_f"))
+  d <- d[stats::complete.cases(d[, need, drop = FALSE]), , drop = FALSE]
+  if (nrow(d) == 0L) stop("no complete cases for this formula")
+  a <- as.character(d$outcome_f)
+  d$.y <- switch(type,
+                 change = as.integer(a %in% c("up", "down")),
+                 up     = as.integer(a == "up"),
+                 down   = as.integer(a == "down"))
+  rhs <- attr(stats::terms(formula), "term.labels")
+  fo  <- stats::reformulate(if (length(rhs)) rhs else "1", response = ".y")
+  fit <- stats::glm(fo, data = d, family = stats::binomial(link = "probit"))
+  attr(fit, "model_data") <- d
+  attr(fit, "cluster")    <- cluster
+  attr(fit, "formula")    <- fo
+  attr(fit, "ptype")      <- type
+  fit
 }
 
 #' Optional ordered-probit robustness (down < same < up) via oglmx; no-op if oglmx is absent.

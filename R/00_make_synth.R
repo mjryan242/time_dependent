@@ -55,6 +55,7 @@ make_synth_panel <- function(n_firms = 200L, n_waves = 40L, seed = 42L, p_gap = 
     Survey = seq_len(n_waves),
     cpi_yoy      = round(2 + sin(seq_len(n_waves) / 6) + stats::runif(n_waves, -0.3, 0.3), 2),
     cpi_qoq_ann  = round(pmax(0, 2 + cos(seq_len(n_waves) / 5) + stats::runif(n_waves, -0.5, 0.5)), 2),
-    gdp_qoq_ann  = round(stats::rnorm(n_waves, 0.5, 1), 2))
+    gdp_qoq_ann  = round(stats::rnorm(n_waves, 0.5, 1), 2),
+    gdp_yoy      = round(1 + sin(seq_len(n_waves) / 7) + stats::runif(n_waves, -0.3, 0.3), 2))
   list(panel = panel, macro = macro)
 }

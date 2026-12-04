@@ -51,3 +51,33 @@ test_that("dg_var_blocks lists the expected terms", {
   expect_true(all(c("cost_up", "pexp_dn") %in% b$Micro))
   expect_true("cpi_yoy_lag1" %in% b$Agg)
 })
+
+test_that("the Agg block carries production YoY (DG's four-series macro block)", {
+  # DG use inflation MoM+YoY and production MoM+YoY; gdp_yoy is the production-YoY analogue.
+  expect_true(all(c("gdp_yoy", "gdp_yoy_lag1") %in% names(design)))
+  b <- dg_var_blocks()
+  expect_true(all(c("cpi_yoy", "cpi_qoq_ann", "gdp_qoq_ann", "gdp_yoy") %in% b$Agg))
+  expect_true("gdp_yoy_lag1" %in% b$Agg)
+})
+
+test_that("per-variable macro lags build variable-specific lag columns and matching block names", {
+  spec <- list(cpi_yoy = c(0L, 1L), gdp_qoq_ann = 2L)    # cpi: contemp + lag1 ; gdp: lag2 only
+  d <- add_macro_vars(add_micro_vars(spells), macro,
+                      vars = c("cpi_yoy", "gdp_qoq_ann"), lags = spec)
+  expect_true("cpi_yoy_lag1" %in% names(d))
+  expect_false("cpi_yoy_lag2" %in% names(d))
+  expect_true("gdp_qoq_ann_lag2" %in% names(d))
+  expect_false("gdp_qoq_ann_lag1" %in% names(d))
+  b <- dg_var_blocks(macro_vars = c("cpi_yoy", "gdp_qoq_ann"), macro_lags = spec)
+  expect_true(all(c("cpi_yoy", "cpi_yoy_lag1", "gdp_qoq_ann", "gdp_qoq_ann_lag2") %in% b$Agg))
+  expect_false("gdp_qoq_ann_lag1" %in% b$Agg)
+})
+
+test_that("cumulative inflation accumulates since the last price change", {
+  d <- add_cumulative_inflation(design, macro, infl_var = "cpi_qoq_ann", annualised = TRUE)
+  expect_true("infl_cum" %in% names(d))
+  ic <- d$infl_cum[!is.na(d$infl_cum)]
+  expect_true(all(is.finite(ic)))
+  expect_true(all(ic >= -1e-9))        # synthetic inflation is non-negative, so cumulation is too
+  expect_gt(max(ic), 0)                # some rows have accumulated inflation over their spell
+})

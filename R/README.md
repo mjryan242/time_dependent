@@ -12,9 +12,9 @@ it is built and unit-tested on synthetic data before it ever touches the confide
 | `R/00_make_synth.R` | Random synthetic QSBO-shaped panel + macro series (time- and state-dependent prices) for estimation smoke/perf tests. Fabricated, deterministic by seed. |
 | `R/01_build_panel.R` | Reads the QSBO sector CSVs, drops sentinel ids, standardises the direction coding, and splits each firm into **runs** of consecutive, same-District quarters. |
 | `R/02_spells_hazards.R` | Builds the flow-sample risk set: per firm-quarter, the spell direction, elapsed duration (`tau`), capping, censoring flag, and the `dur_up`/`dur_dn` hazard dummies for the MNL. |
-| `R/03_state_macro_vars.R` | Adds the **Micro** block (cost / demand / expected-price direction dummies) and the **Agg** block (macro series merged by wave + lags, plus a Bachmann-style uncertainty proxy). `build_design()` assembles the estimation matrix. |
-| `R/04_estimate_mlogit.R` | The **four DG specifications** (Agg; +Haz; +Micro; full) via `nnet::multinom`, firm cluster-bootstrap SEs, finite-difference marginal effects, Count R² / Change Count R², and an optional `oglmx` ordered-probit hook. |
-| `R/05_decomposition.R` | The **time-vs-state attribution**: all-subsets Count R² / Change Count R² table, **Shapley** and added-last per-block contributions, `decompose_by_group()`, the model-based hazard profile (H1–H4), and base-R figures (hazard functions + attribution bar chart). |
+| `R/03_state_macro_vars.R` | Adds the **Micro** block (cost / demand / expected-price direction dummies) and the **Agg** block — DG's four macro series (inflation MoM+YoY, production MoM+YoY) merged by wave, with uniform OR **per-variable publication lags** (`dg_macro_lags()`) and a Bachmann-style uncertainty proxy. `build_design()` assembles the estimation matrix; `add_cumulative_inflation()` adds the DG cumulative-inflation-since-last-change regressor. |
+| `R/04_estimate_mlogit.R` | The **four DG specifications** (Agg; +Haz; +Micro; full) via `nnet::multinom`, firm cluster-bootstrap SEs, finite-difference marginal effects, **Count R² / Adjusted Count R² (DG Table 4) / Change Count R²**, `fit_probit()` binary-probit robustness (change; up/down), and an optional `oglmx` ordered-probit hook. |
+| `R/05_decomposition.R` | The **time-vs-state attribution**: all-subsets Count R² / Adjusted Count R² / Change Count R² table, **Shapley** and added-last per-block contributions (default metric = **Adjusted Count R²**), `decompose_by_group()`, the model-based hazard profile (H1–H4), and base-R figures (hazard functions + attribution bar chart). |
 | `R/06_ext1_inflation.R` | **Extension 1** — does state-dependence rise with inflation? Decomposition within inflation regimes, an inflation × (Haz, Micro) interaction model, and hazard-shape flattening across regimes. |
 | `R/07_ext2_time.R` | **Extension 2** — has it risen over time? Era / decade / BRS-"Recent" decomposition, a trend × (Haz, Micro) interaction, calendar mapping, and the **joint inflation + time model** (`ext_joint_interaction`) that separates the two extensions, identified by the 2021–23 episode. |
 | `tests/fixtures/make_fixtures.py` | Generates the synthetic test data (fabricated — safe to share), incl. `synth_macro.csv`. |
@@ -68,10 +68,14 @@ families by equation:
 
 ## Status
 
-The full pipeline (00–07) is written and tested — **145/145** on R 4.5.2. What remains is not more
+The full pipeline (00–07) is written and tested — the suite is **all green** on R 4.5.2 (180 checks,
+0 warnings). It implements the DG *Online Appendix* definitions: the H1–H4 → equation mapping, the
+**Adjusted Count R²** decomposition measure (Table 4), the four-series Agg block, variable-specific
+publication lags, and DG's binary-probit + cumulative-inflation robustness. What remains is not more
 code but running it on the real QSBO extract plus NZ CPI/PPI and GDP, choosing the final
-specifications, and `99_figures.R` for the paper's figures. The one genuine code gap flagged in the
-plan is the Kurozumi (2011) break test, which has no R package and would need porting if used.
+specifications, and `99_figures.R` for the paper's figures. Remaining acknowledged gaps: the Kurozumi
+(2011) break test (no R package — needs porting) and DG's FE-logit / size-sector-frequency
+heterogeneity checks (optional, not yet ported).
 
 Note on the synthetic demos: `00_make_synth.R` builds prices with a fixed hazard + state process
 that does **not** vary with the (noise) macro series or with time, so the extension decompositions

@@ -197,36 +197,42 @@ the code.
     So in the **up** equation `dur_up`→H1 and `dur_dn`→H2; in the **down** equation `dur_up`→H4 and
     `dur_dn`→H3. Confirm `make_hazard_dummies()` and the H1–H4 mapping in `R/README.md` match this
     exactly (they are believed to — verify, don't assume).
-25. **Count R² vs Adjusted Count R² (Appendix D, Table 4) — priority.** DG report two measures:
-    **Count R²** (overall share of outcomes correctly predicted by the model's argmax) and **Adjusted
-    Count R²** (the share correctly predicted *beyond* the naïve benchmark that always predicts the
-    modal "no change" category). In DG's Table 4 the Adjusted Count R² is ≈0 for Agg-only and rises as
-    Haz/Micro are added. **The code computes `count_r2` (= DG Count R², correct) but its second measure
-    `change_count_r2` (accuracy on the subset of actual up/down observations) is NOT DG's Adjusted
-    Count R², and the Shapley / added-last / by-group decompositions in `R/05_decomposition.R` DEFAULT
-    to `change_count_r2`.** Assess: (a) is `change_count_r2` an acceptable proxy (it reproduces DG's
-    qualitative ordering) or does it change conclusions; (b) implement and attribute on DG's exact
-    Adjusted Count R² = (N_correct − N_mode)/(N − N_mode), where N_mode is the count of the most
-    frequent *actual* category — and check whether that formula reproduces Table 4's magnitudes (a
-    naïve single-mode version did **not** reproduce the full-model number, so the exact adjustment may
-    differ; pin it down from the main text / Cramer 1999 and match it).
-26. **Aggregate block completeness (Appendix B, Tables 2, 5–7).** DG's Agg block uses **four** macro
-    series: inflation **MoM and YoY** and production growth **MoM and YoY** (`Inflm, Infly, Mpm, Mpy`).
-    `dg_var_blocks()` currently has `cpi_yoy, cpi_qoq_ann, gdp_qoq_ann` — i.e. **missing the production
-    YoY term**. Flag the omission.
-27. **Variable-specific publication lags (Appendix notes to Tables 2–3, 5–8).** DG lag aggregate
-    inflation by **2 months**, aggregate production by **3 months**, and price expectations by **1
-    month** — *different lags per variable*. `add_macro_vars()` applies a single uniform `lags`
-    argument to all macro series, and the Micro `pexp_*` dummies are contemporaneous. Assess whether
-    the uniform-lag simplification materially affects the Agg block and whether expectations should be
-    lagged.
-28. **Robustness suite (Appendix E–G).** DG's robustness is: a **cumulative-inflation** regressor
-    (inflation accumulated since the firm's last price change; Appendix Table 5), **binary probit**
-    models for price-change and for up/down separately (Tables 6–7), an **FE logit / linear-FE** check
-    for unobserved heterogeneity (Figs 3–4), and heterogeneity splits by **firm size, sector, and
-    frequent-vs-infrequent changers** (Figs 5–7). The repo's optional `oglmx` **ordered-probit** hook
-    is a *different* robustness check. Note which DG robustness checks are absent; the cumulative-
-    inflation variable in particular is directly relevant to Extension 1.
+25. **Count R² vs Adjusted Count R² (Appendix D, Table 4) — priority, now implemented, verify.** DG
+    report **Count R²** (overall share of outcomes correctly predicted by the model's argmax) and
+    **Adjusted Count R²** (the share correctly predicted *beyond* the naïve benchmark that always
+    predicts the modal "no change" category); in Table 4 the adjusted measure is ≈0 for Agg-only and
+    rises as Haz/Micro are added. `count_r2()` in `R/04_estimate_mlogit.R` now returns `count_r2`,
+    `adj_count_r2 = (N_correct − N_mode)/(N − N_mode)` (N_mode = count of the most frequent *actual*
+    category), and the legacy changes-only `change_count_r2` as a diagnostic; the Shapley / added-last
+    / by-group decompositions in `R/05_decomposition.R` now **default to `adj_count_r2`**. **Verify:**
+    (a) the formula and the N_mode baseline are right (constant-only ⇒ 0; can be negative); (b) the
+    Shapley still sums exactly to full-minus-constant under this metric; (c) whether this single-mode
+    Long/Cramer adjustment actually reproduces Table 4's magnitudes — a naïve version did *not* match
+    the full-model number, so if fidelity to the printed numbers matters, confirm DG's exact definition
+    from the main text / Cramer 1999 and whether a different adjustment is needed.
+26. **Aggregate block completeness (Appendix B, Tables 2, 5–7) — now implemented, verify.** DG's Agg
+    block uses **four** macro series: inflation **MoM and YoY** and production growth **MoM and YoY**.
+    `dg_var_blocks()` now defaults to `cpi_yoy, cpi_qoq_ann, gdp_qoq_ann, gdp_yoy` (+ lags +
+    uncertainty), and the synthetic generators emit `gdp_yoy`. Verify the block list and the generated
+    lag-column names stay consistent with what `add_macro_vars()` actually creates.
+27. **Variable-specific publication lags (Appendix notes to Tables 2–3, 5–8) — now supported, verify.**
+    DG lag aggregate inflation by **2 months**, production by **3 months**, expectations by **1 month**.
+    `add_macro_vars()` and `dg_var_blocks()` now accept `lags`/`macro_lags` as either a uniform integer
+    (back-compatible default 1) or a **named list per variable**, and `dg_macro_lags()` returns the
+    DG-faithful quarterly spec. Expectations (`pexp_*`, Micro) are kept contemporaneous because a
+    1-month lag is sub-quarter. **Verify:** the per-variable lag columns built by `add_macro_vars()`
+    exactly match the names `dg_var_blocks()` puts in the Agg block (a mismatch would silently drop
+    regressors via `complete.cases`), and that lag 0 is a correct no-op.
+28. **Robustness suite (Appendix E–G) — partially implemented, verify + note gaps.** Now present:
+    `fit_probit()` (base-R `glm(binomial(probit))`) for the **change / up / down** binary outcomes
+    (Tables 6–7), and `add_cumulative_inflation()` for the **cumulative-inflation-since-last-change**
+    regressor (Table 5). **Verify:** `add_cumulative_inflation()` sums the right window — it uses
+    `spell_start` (wave of the last change) and `Survey`, divides an annualised rate by 4, and should
+    accumulate strictly over the spell; check the boundary (inclusive/exclusive) and NA handling at the
+    macro-series edges. Still **absent** (flag as remaining gaps): the FE-logit / linear-FE
+    unobserved-heterogeneity check (Figs 3–4) and the size / sector / frequent-vs-infrequent
+    heterogeneity splits (Figs 5–7). The `oglmx` ordered-probit hook remains a *different* (BRS-style)
+    robustness, not one DG run.
 29. **Duration cap.** DG use **36 monthly** duration buckets (3 years). The code uses `tau_max = 16`
     **quarters** (4 years). This is a defensible frequency choice, not a bug — but confirm the top
     bucket is treated as "≥ cap" and flag the horizon difference.

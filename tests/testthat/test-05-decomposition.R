@@ -27,6 +27,18 @@ test_that("Shapley contributions sum to the full-minus-constant gain", {
   expect_true(all(is.finite(sh$shapley)))
 })
 
+test_that("Adjusted Count R2 is the default metric, appears in the table, and the Shapley sums to it", {
+  sh <- shapley_decomposition(des_d, blk)                 # default metric
+  expect_equal(sh$metric, "adj_count_r2")
+  expect_equal(sum(sh$shapley), sh$total, tolerance = 1e-8)
+  tab <- block_subsets_table(des_d, blk)
+  expect_true("adj_count_r2" %in% names(tab))
+  # constant-only model predicts the mode, so its Adjusted Count R2 is 0 and equals the Shapley base
+  expect_equal(tab$adj_count_r2[tab$blocks == "(constant)"], 0, tolerance = 1e-8)
+  full_adj <- tab$adj_count_r2[tab$blocks == "Agg+Haz+Micro"]
+  expect_equal(sh$total, full_adj, tolerance = 1e-8)
+})
+
 test_that("added-last attribution returns one finite value per block", {
   al <- added_last_decomposition(des_d, blk)
   expect_named(al, c("Agg", "Haz", "Micro"))

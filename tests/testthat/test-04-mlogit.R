@@ -39,6 +39,8 @@ test_that("run_dg_specs returns all four fits and a comparison table", {
   expect_length(res$fits, 4L)
   expect_equal(nrow(res$summary), 4L)
   expect_true(all(res$summary$count_r2 >= 0 & res$summary$count_r2 <= 1))
+  expect_true("adj_count_r2" %in% names(res$summary))
+  expect_true(all(res$summary$adj_count_r2 <= 1 + 1e-9, na.rm = TRUE))
   expect_true(all(res$summary$change_count_r2 >= 0 & res$summary$change_count_r2 <= 1, na.rm = TRUE))
   # adding blocks cannot worsen in-sample log-likelihood: full >= agg-only
   ll <- setNames(res$summary$logLik, res$summary$spec)
@@ -58,6 +60,26 @@ test_that("firm cluster bootstrap returns finite positive SEs aligned to the coe
   expect_equal(nrow(se), length(flat_coef(fit)))
   expect_true(all(is.finite(se$se)))
   expect_true(all(se$se > 0))
+})
+
+test_that("Adjusted Count R2 is ~0 for the constant-only model and defined for the full model", {
+  r0 <- count_r2(fit_mlogit(des_s, outcome_f ~ 1))         # predicts the mode -> adjusted ~ 0
+  expect_equal(r0$adj_count_r2, 0, tolerance = 1e-8)
+  rF <- count_r2(fit_mlogit(des_s, dg_spec_formulas(blk)$S4_Full))
+  expect_true(is.finite(rF$adj_count_r2))
+  expect_lte(rF$adj_count_r2, 1 + 1e-9)
+})
+
+test_that("binary probit robustness fits for the change / up / down outcomes", {
+  fo <- dg_spec_formulas(blk)$S3_Agg_Micro
+  for (ty in c("change", "up", "down")) {
+    pf <- suppressWarnings(fit_probit(des_s, fo, type = ty))
+    expect_s3_class(pf, "glm")
+    expect_equal(attr(pf, "ptype"), ty)
+    pr <- suppressWarnings(stats::predict(pf, type = "response"))
+    expect_true(all(pr >= 0 & pr <= 1))
+    expect_setequal(sort(unique(attr(pf, "model_data")$.y)), c(0L, 1L))
+  }
 })
 
 test_that("ordered-probit hook degrades gracefully when oglmx is absent", {

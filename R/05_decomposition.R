@@ -4,10 +4,12 @@
 #
 # The Dixon-Grimme headline is not a single coefficient but an ATTRIBUTION: how much of the
 # predictability of actual price changes is carried by the time-dependence (Haz) block versus the
-# state (Agg + Micro) blocks, measured by Change Count R2 (the share of actual up/down changes the
-# model predicts correctly). This module turns the fitted models from 04_estimate_mlogit.R into:
+# state (Agg + Micro) blocks. DG measure this with the Adjusted Count R2 (Table 4) -- the share of
+# outcomes predicted correctly BEYOND the naive "always predict no-change" rule -- so that is the
+# DEFAULT metric attributed here. The changes-only Change Count R2 is retained as a diagnostic.
+# This module turns the fitted models from 04_estimate_mlogit.R into:
 #
-#   (1) the full all-subsets table of Count R2 / Change Count R2 over the three blocks,
+#   (1) the full all-subsets table of Count R2 / Adjusted Count R2 / Change Count R2 over the blocks,
 #   (2) a clean per-block attribution -- both "added-last" and a SHAPLEY value (the average marginal
 #       contribution over all block orderings, which sums exactly to the full-vs-constant gain and
 #       is the honest way to split credit when blocks are collinear, as inflation and era are here),
@@ -33,7 +35,7 @@
 #' @param design design matrix from build_design().
 #' @param blocks variable blocks from dg_var_blocks().
 #' @return data.frame: blocks, k, has_Agg/has_Haz/has_Micro, n, edf, logLik, AIC,
-#'         count_r2, change_count_r2, up_r2, down_r2.
+#'         count_r2, adj_count_r2, change_count_r2, up_r2, down_r2.
 block_subsets_table <- function(design, blocks) {
   bn <- intersect(.BLOCK_NAMES, names(blocks))
   subs <- .all_subsets(bn)
@@ -45,7 +47,7 @@ block_subsets_table <- function(design, blocks) {
       k = length(S),
       has_Agg = "Agg" %in% S, has_Haz = "Haz" %in% S, has_Micro = "Micro" %in% S,
       n = r$n, edf = fit$edf, logLik = as.numeric(stats::logLik(fit)), AIC = stats::AIC(fit),
-      count_r2 = r$count_r2, change_count_r2 = r$change_count_r2,
+      count_r2 = r$count_r2, adj_count_r2 = r$adj_count_r2, change_count_r2 = r$change_count_r2,
       up_r2 = r$up_r2, down_r2 = r$down_r2, stringsAsFactors = FALSE)
   })
   tab <- do.call(rbind, rows)
@@ -56,9 +58,9 @@ block_subsets_table <- function(design, blocks) {
 #'
 #' @param design design matrix.
 #' @param blocks variable blocks.
-#' @param metric which count_r2() element to attribute (default "change_count_r2").
+#' @param metric which count_r2() element to attribute (default "adj_count_r2", DG's Adjusted Count R2).
 #' @return list(shapley = named vector summing to full-minus-constant, total, values = subset values).
-shapley_decomposition <- function(design, blocks, metric = "change_count_r2") {
+shapley_decomposition <- function(design, blocks, metric = "adj_count_r2") {
   bn <- intersect(.BLOCK_NAMES, names(blocks)); n <- length(bn)
   cache <- new.env(parent = emptyenv())
   vkey <- function(S) if (length(S)) paste(sort(S), collapse = "+") else "(constant)"
@@ -85,7 +87,7 @@ shapley_decomposition <- function(design, blocks, metric = "change_count_r2") {
 
 #' "Added-last" attribution: full minus full-without-each-block.
 #' @return named vector of marginal contributions (do NOT generally sum to the total under collinearity).
-added_last_decomposition <- function(design, blocks, metric = "change_count_r2") {
+added_last_decomposition <- function(design, blocks, metric = "adj_count_r2") {
   bn <- intersect(.BLOCK_NAMES, names(blocks))
   vfull <- count_r2(fit_mlogit(design, dg_formula(blocks, which = bn)))[[metric]]
   setNames(vapply(bn, function(b) {
@@ -95,7 +97,7 @@ added_last_decomposition <- function(design, blocks, metric = "change_count_r2")
 }
 
 #' Full attribution report (table + both attributions) for one design.
-decomposition_report <- function(design, blocks, metric = "change_count_r2") {
+decomposition_report <- function(design, blocks, metric = "adj_count_r2") {
   list(
     table       = block_subsets_table(design, blocks),
     shapley     = shapley_decomposition(design, blocks, metric = metric),
@@ -114,11 +116,11 @@ decomposition_report <- function(design, blocks, metric = "change_count_r2") {
 #' @param design design matrix with the grouping column present.
 #' @param blocks variable blocks from dg_var_blocks().
 #' @param group  name of the grouping column in `design`.
-#' @param metric count_r2() element to attribute (default "change_count_r2").
+#' @param metric count_r2() element to attribute (default "adj_count_r2", DG's Adjusted Count R2).
 #' @param min_n  skip groups with fewer than this many complete rows (default 200).
-#' @return data.frame: group, n, change_count_r2, count_r2, Agg, Haz, Micro (Shapley values),
-#'         total, Haz_share, state_share.
-decompose_by_group <- function(design, blocks, group, metric = "change_count_r2", min_n = 200L) {
+#' @return data.frame: group, n, adj_count_r2, change_count_r2, count_r2, Agg, Haz, Micro (Shapley
+#'         values), total, Haz_share, state_share.
+decompose_by_group <- function(design, blocks, group, metric = "adj_count_r2", min_n = 200L) {
   if (!group %in% names(design)) stop(sprintf("'%s' not in design", group))
   g <- design[[group]]
   levs <- if (is.factor(g)) levels(droplevels(g[!is.na(g)])) else sort(unique(g[!is.na(g)]))
@@ -130,6 +132,7 @@ decompose_by_group <- function(design, blocks, group, metric = "change_count_r2"
     tot <- sum(sh$shapley)
     share <- function(x) if (abs(tot) < 1e-10) NA_real_ else x / tot
     data.frame(group = as.character(l), n = nrow(sub),
+               adj_count_r2 = full$adj_count_r2,
                change_count_r2 = full$change_count_r2, count_r2 = full$count_r2,
                Agg = sh$shapley[["Agg"]], Haz = sh$shapley[["Haz"]], Micro = sh$shapley[["Micro"]],
                total = sh$total,
@@ -214,7 +217,7 @@ plot_hazard_functions <- function(profile, file = NULL, main = "Price-change haz
 
 #' Bar chart of a per-block attribution (Shapley or added-last), base graphics.
 plot_decomposition <- function(contrib, file = NULL,
-                               main = "Contribution to Change Count R-squared") {
+                               main = "Contribution to Adjusted Count R-squared") {
   if (!is.null(file)) { .open_device(file, width = 6, height = 4.5); on.exit(grDevices::dev.off()) }
   op <- graphics::par(mar = c(4, 4, 3, 1)); on.exit(graphics::par(op), add = TRUE)
   graphics::barplot(contrib, ylab = "share of predictability", main = main,

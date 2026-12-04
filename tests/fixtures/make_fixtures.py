@@ -114,11 +114,13 @@ def macro_value(kind, w):
     R tests, so keep these formulas stable."""
     if kind == "cpi_yoy":      return round(2.0 + (w % 12) * 0.5, 1)   # 'annual inflation'
     if kind == "cpi_qoq_ann":  return round((w % 8) * 0.25, 2)         # 'quarterly, annualised'
-    if kind == "gdp_qoq_ann":  return round((w % 5) - 2.0, 1)          # 'output growth'
+    if kind == "gdp_qoq_ann":  return round((w % 5) - 2.0, 1)          # 'output growth, annualised'
+    if kind == "gdp_yoy":      return round((w % 6) - 2.5, 1)          # 'output growth, year-on-year'
     raise ValueError(kind)
 
 def write_macro(fname="synth_macro.csv", max_wave=261):
-    cols = ["Survey", "cpi_yoy", "cpi_qoq_ann", "gdp_qoq_ann"]
+    # DG use four aggregate series: inflation MoM + YoY, production MoM + YoY. Mirror that here.
+    cols = ["Survey", "cpi_yoy", "cpi_qoq_ann", "gdp_qoq_ann", "gdp_yoy"]
     path = os.path.join(HERE, fname)
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=cols)
@@ -127,7 +129,8 @@ def write_macro(fname="synth_macro.csv", max_wave=261):
             w.writerow({"Survey": wave,
                         "cpi_yoy": macro_value("cpi_yoy", wave),
                         "cpi_qoq_ann": macro_value("cpi_qoq_ann", wave),
-                        "gdp_qoq_ann": macro_value("gdp_qoq_ann", wave)})
+                        "gdp_qoq_ann": macro_value("gdp_qoq_ann", wave),
+                        "gdp_yoy": macro_value("gdp_yoy", wave)})
     print(f"wrote {path}  (waves 1..{max_wave})")
 
 if __name__ == "__main__":

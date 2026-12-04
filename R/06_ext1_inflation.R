@@ -43,7 +43,7 @@ add_inflation_regime <- function(design, infl_var = "cpi_yoy",
 #' (A) Time-vs-state decomposition within inflation regimes.
 #' @return the decompose_by_group() table, one row per populated regime (ordered low -> high).
 ext1_regime_decomposition <- function(design, blocks, infl_var = "cpi_yoy",
-                                      breaks = c(3, 7), metric = "change_count_r2", min_n = 200L) {
+                                      breaks = c(3, 7), metric = "adj_count_r2", min_n = 200L) {
   d <- add_inflation_regime(design, infl_var = infl_var, breaks = breaks)
   tab <- decompose_by_group(d, blocks, group = "infl_regime", metric = metric, min_n = min_n)
   ord <- c("low", "mid", "high")

@@ -57,7 +57,7 @@ add_trend <- function(design, var = "Survey") {
 #' (A) Time-vs-state decomposition within eras (or any time grouping already on the design).
 #' @param group grouping column: "era" (after add_era) or "recent" (after add_recent).
 ext2_era_decomposition <- function(design, blocks, group = "era",
-                                   metric = "change_count_r2", min_n = 200L) {
+                                   metric = "adj_count_r2", min_n = 200L) {
   decompose_by_group(design, blocks, group = group, metric = metric, min_n = min_n)
 }
 
