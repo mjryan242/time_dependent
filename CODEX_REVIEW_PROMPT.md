@@ -38,8 +38,9 @@ responsiveness.
   (Buckle–Ryan–Song) that documents a structural break around 2011Q4 and the need to reweight for
   panel composition drift toward services. The BRS manuscript is **not** in this repo.
 
-> The DG paper PDF and its replication package are **not** in this repo (Elsevier copyright). Work
-> from the DOI and your knowledge of the method.
+> The DG paper PDF, its **Online Appendix**, and its replication package are **not** in this repo
+> (Elsevier copyright). Work from the DOI and your knowledge of the method. The exact definitions you
+> need from the Online Appendix are reproduced in §5.G below so you can check the code against them.
 
 ---
 
@@ -186,5 +187,50 @@ A written review with:
    cluster level, the AME definition, or the Count-R² attribution is the right object).
 4. Any place where a **test encodes a bug as expected behaviour** or is too weak to catch one.
 
-Focus your effort on §5.A (spell/hazard construction) and §5.C (estimation + inference) — that is
-where a silent error would most damage the paper's conclusions.
+**G. Fidelity to the DG *Online Appendix* (definitions to check the code against).**
+The appendix is not in the repo; here are the exact definitions it gives, and where each one bears on
+the code.
+
+24. **Hazard definitions (Appendix C, Table 3).** `H1(t)` = Pr(increase | t periods since previous
+    *increase*); `H2(t)` = Pr(increase | t periods since previous *decrease*); `H3(t)` = Pr(decrease |
+    t periods since previous *decrease*); `H4(t)` = Pr(decrease | t periods since previous *increase*).
+    So in the **up** equation `dur_up`→H1 and `dur_dn`→H2; in the **down** equation `dur_up`→H4 and
+    `dur_dn`→H3. Confirm `make_hazard_dummies()` and the H1–H4 mapping in `R/README.md` match this
+    exactly (they are believed to — verify, don't assume).
+25. **Count R² vs Adjusted Count R² (Appendix D, Table 4) — priority.** DG report two measures:
+    **Count R²** (overall share of outcomes correctly predicted by the model's argmax) and **Adjusted
+    Count R²** (the share correctly predicted *beyond* the naïve benchmark that always predicts the
+    modal "no change" category). In DG's Table 4 the Adjusted Count R² is ≈0 for Agg-only and rises as
+    Haz/Micro are added. **The code computes `count_r2` (= DG Count R², correct) but its second measure
+    `change_count_r2` (accuracy on the subset of actual up/down observations) is NOT DG's Adjusted
+    Count R², and the Shapley / added-last / by-group decompositions in `R/05_decomposition.R` DEFAULT
+    to `change_count_r2`.** Assess: (a) is `change_count_r2` an acceptable proxy (it reproduces DG's
+    qualitative ordering) or does it change conclusions; (b) implement and attribute on DG's exact
+    Adjusted Count R² = (N_correct − N_mode)/(N − N_mode), where N_mode is the count of the most
+    frequent *actual* category — and check whether that formula reproduces Table 4's magnitudes (a
+    naïve single-mode version did **not** reproduce the full-model number, so the exact adjustment may
+    differ; pin it down from the main text / Cramer 1999 and match it).
+26. **Aggregate block completeness (Appendix B, Tables 2, 5–7).** DG's Agg block uses **four** macro
+    series: inflation **MoM and YoY** and production growth **MoM and YoY** (`Inflm, Infly, Mpm, Mpy`).
+    `dg_var_blocks()` currently has `cpi_yoy, cpi_qoq_ann, gdp_qoq_ann` — i.e. **missing the production
+    YoY term**. Flag the omission.
+27. **Variable-specific publication lags (Appendix notes to Tables 2–3, 5–8).** DG lag aggregate
+    inflation by **2 months**, aggregate production by **3 months**, and price expectations by **1
+    month** — *different lags per variable*. `add_macro_vars()` applies a single uniform `lags`
+    argument to all macro series, and the Micro `pexp_*` dummies are contemporaneous. Assess whether
+    the uniform-lag simplification materially affects the Agg block and whether expectations should be
+    lagged.
+28. **Robustness suite (Appendix E–G).** DG's robustness is: a **cumulative-inflation** regressor
+    (inflation accumulated since the firm's last price change; Appendix Table 5), **binary probit**
+    models for price-change and for up/down separately (Tables 6–7), an **FE logit / linear-FE** check
+    for unobserved heterogeneity (Figs 3–4), and heterogeneity splits by **firm size, sector, and
+    frequent-vs-infrequent changers** (Figs 5–7). The repo's optional `oglmx` **ordered-probit** hook
+    is a *different* robustness check. Note which DG robustness checks are absent; the cumulative-
+    inflation variable in particular is directly relevant to Extension 1.
+29. **Duration cap.** DG use **36 monthly** duration buckets (3 years). The code uses `tau_max = 16`
+    **quarters** (4 years). This is a defensible frequency choice, not a bug — but confirm the top
+    bucket is treated as "≥ cap" and flag the horizon difference.
+
+Focus your effort on §5.A (spell/hazard construction), §5.C (estimation + inference), and §5.G.25
+(the Count-R² measure) — that is where a silent error or a fidelity gap would most damage the paper's
+conclusions.
