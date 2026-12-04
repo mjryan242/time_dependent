@@ -95,6 +95,16 @@ read_qsbo_panel <- function(dir,
 #'         character `firm_run` key = sector:CompanyID:run.
 assign_runs <- function(panel, split_on_district = TRUE) {
   panel <- panel[order(panel$sector, panel$CompanyID, panel$Survey), , drop = FALSE]
+  # Data-integrity guard: a firm must not have two records in the same wave. A duplicate would
+  # make the wave gap 0, split the run at gap zero, and leave the inherited clock order-dependent.
+  if (nrow(panel) > 0L) {
+    fw <- paste(panel$sector, panel$CompanyID, panel$Survey, sep = ":")
+    if (anyDuplicated(fw)) {
+      dup <- unique(fw[duplicated(fw)])
+      stop(sprintf("assign_runs: %d duplicate firm-wave record(s) (e.g. %s); resolve before run assignment.",
+                   length(dup), paste(utils::head(dup, 3L), collapse = ", ")))
+    }
+  }
   firm <- paste(panel$sector, panel$CompanyID, sep = ":")
   run  <- integer(nrow(panel))
   if (nrow(panel) == 0L) {

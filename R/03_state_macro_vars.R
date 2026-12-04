@@ -20,9 +20,12 @@
 # Depends on 01_build_panel.R (QSBO_* constants). Pure base R.
 # =====================================================================================
 
-# code == QSBO_UP -> 1 else 0 (N/A and NA both give 0)
-.is_up <- function(x) as.integer(!is.na(x) & x == QSBO_UP)
-.is_dn <- function(x) as.integer(!is.na(x) & x == QSBO_DOWN)
+# Direction dummies from a qualitative response code. A VALID code (up/same/down) gives 1/0; a
+# missing or N/A (code 4) or otherwise invalid code gives NA, so a non-response is NOT silently
+# treated as reported "no change" (it is dropped by complete.cases when the Micro block is used).
+.valid <- function(x) !is.na(x) & x %in% c(QSBO_UP, QSBO_SAME, QSBO_DOWN)
+.is_up <- function(x) ifelse(.valid(x), as.integer(x == QSBO_UP),   NA_integer_)
+.is_dn <- function(x) ifelse(.valid(x), as.integer(x == QSBO_DOWN), NA_integer_)
 
 #' Add the Micro (firm-state) dummy block to a spells data.frame.
 #'
@@ -52,6 +55,10 @@ read_macro <- function(path) {
   names(m)[1] <- sub("^﻿", "", names(m)[1])
   if (!"Survey" %in% names(m)) stop("macro file has no 'Survey' column")
   m$Survey <- as.integer(m$Survey)
+  if (any(is.na(m$Survey))) stop("macro file has missing/non-integer Survey values")
+  if (anyDuplicated(m$Survey))
+    stop(sprintf("macro file has duplicate Survey wave(s): %s",
+                 paste(utils::head(unique(m$Survey[duplicated(m$Survey)]), 5L), collapse = ", ")))
   m[order(m$Survey), , drop = FALSE]
 }
 
@@ -105,6 +112,9 @@ dg_macro_lags <- function(macro_vars = c("cpi_yoy", "cpi_qoq_ann", "gdp_qoq_ann"
 #' @return spells with the macro columns and `<var>_lag<k>` columns merged in by Survey.
 add_macro_vars <- function(spells, macro, vars = setdiff(names(macro), "Survey"), lags = 1L) {
   stopifnot(all(vars %in% names(macro)))
+  if (anyDuplicated(macro$Survey))               # a duplicate macro wave would multiply spell rows
+    stop("add_macro_vars: macro has duplicate Survey keys; de-duplicate before merging.")
+  n_in <- nrow(spells)
   lag_spec <- if (is.list(lags)) lags else stats::setNames(rep(list(lags), length(vars)), vars)
   base <- macro[, c("Survey", vars), drop = FALSE]
   out <- merge(spells, base, by = "Survey", all.x = TRUE, sort = FALSE)
@@ -119,6 +129,9 @@ add_macro_vars <- function(spells, macro, vars = setdiff(names(macro), "Survey")
   }
   out <- out[order(out$sector, out$CompanyID, out$Survey), , drop = FALSE]
   rownames(out) <- NULL
+  if (nrow(out) != n_in)                          # merges must never add or drop firm-quarter rows
+    stop(sprintf("add_macro_vars: row count changed %d -> %d (check macro key uniqueness).",
+                 n_in, nrow(out)))
   out
 }
 
@@ -187,7 +200,7 @@ dg_var_blocks <- function(macro_vars = c("cpi_yoy", "cpi_qoq_ann", "gdp_qoq_ann"
   if (use_uncertainty) agg <- c(agg, "uncertainty")
   list(
     Agg   = agg,
-    Haz   = c("dur_up", "dur_dn"),
+    Haz   = "haz_dur",   # single identified direction-by-duration factor (see make_hazard_dummies)
     Micro = c("cost_up", "cost_dn", "dsales_up", "dsales_dn", "pexp_up", "pexp_dn")
   )
 }

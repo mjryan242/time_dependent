@@ -23,20 +23,28 @@
 #'
 #' @param design design matrix from build_design().
 #' @param infl_var the inflation column (default "cpi_yoy").
-#' @param breaks   either numeric interior cut points (default c(3, 7), i.e. <3 / 3-7 / >7 percent)
-#'                 or the string "tertiles"/"quantiles" to cut at empirical terciles.
+#' @param breaks   either numeric interior cut points (default c(3, 7): low = <3, mid = [3,7),
+#'                 high = >=7 percent) or the string "tertiles"/"quantiles" to cut at empirical terciles.
 #' @param labels   regime labels (must be length(breaks)+1 when breaks is numeric).
 #' @return design with an ordered factor column `infl_regime`.
 add_inflation_regime <- function(design, infl_var = "cpi_yoy",
                                  breaks = c(3, 7), labels = c("low", "mid", "high")) {
   x <- design[[infl_var]]
   if (is.character(breaks) && breaks[1] %in% c("tertiles", "quantiles")) {
-    qs <- stats::quantile(x, probs = c(1/3, 2/3), na.rm = TRUE)
-    cuts <- c(-Inf, unname(qs), Inf); labels <- c("low", "mid", "high")
+    # terciles on DISTINCT waves (not spell-rows), so the partition is not weighted by how many
+    # risk-set rows each quarter contributes.
+    xq <- if ("Survey" %in% names(design)) x[!duplicated(design$Survey)] else x
+    qs <- unname(stats::quantile(xq, probs = c(1/3, 2/3), na.rm = TRUE))
+    cuts <- c(-Inf, qs, Inf); labels <- c("low", "mid", "high")
   } else {
     cuts <- c(-Inf, breaks, Inf)
   }
-  design$infl_regime <- cut(x, breaks = cuts, labels = labels, ordered_result = TRUE)
+  if (anyDuplicated(cuts))
+    stop("add_inflation_regime: cut points are not distinct (too few distinct inflation values ",
+         "for the requested regimes).")
+  # right = FALSE: an observation exactly on a break joins the HIGHER regime, so with breaks c(3, 7)
+  # the value 3 is "mid" and 7 is "high", matching the documented <3 / [3,7) / >=7 partition.
+  design$infl_regime <- cut(x, breaks = cuts, labels = labels, right = FALSE, ordered_result = TRUE)
   design
 }
 

@@ -11,13 +11,20 @@ test_that("all-subsets table covers the 8 block combinations", {
   tab <- block_subsets_table(des_d, blk)
   expect_equal(nrow(tab), 8L)
   expect_equal(tab$change_count_r2[tab$blocks == "(constant)"], 0)   # constant predicts no changes
-  # constant-only Count R2 == share of the modal (no-change) outcome
+  # constant-only Count R2 == share of the modal (no-change) outcome ON THE COMMON ELIGIBLE SAMPLE
+  elig <- dg_eligible(des_d, blk)
   expect_equal(tab$count_r2[tab$blocks == "(constant)"],
-               mean(des_d$outcome_f == "same"), tolerance = 1e-8)
+               mean(elig$outcome_f == "same"), tolerance = 1e-8)
   # the full model is at least as predictive of changes as any single block
   full <- tab$change_count_r2[tab$blocks == "Agg+Haz+Micro"]
   singles <- tab$change_count_r2[tab$k == 1]
   expect_true(all(full >= singles - 1e-8))
+})
+
+test_that("every block subset is scored on one common eligible sample", {
+  tab <- block_subsets_table(des_d, blk)
+  expect_equal(length(unique(tab$n)), 1L)                    # constant..full share one sample
+  expect_equal(unique(tab$n), nrow(dg_eligible(des_d, blk)))
 })
 
 test_that("Shapley contributions sum to the full-minus-constant gain", {

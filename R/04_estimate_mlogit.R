@@ -46,8 +46,14 @@ dg_spec_formulas <- function(blocks, response = "outcome_f") {
 }
 
 #' Fit one multinomial logit. Drops rows with NA in the model variables and stashes the data used.
-fit_mlogit <- function(data, formula, cluster = "CompanyID", maxit = 500L, trace = FALSE) {
+#'
+#' @param cluster the firm-identity column for clustered inference. Default "firm"
+#'   (sector:CompanyID), the whole-firm key, because a bare CompanyID can collide across sectors and
+#'   firm_run would split one firm into independent clusters. Falls back to "CompanyID" if "firm" is
+#'   absent. `attr(fit, "converged")` records whether multinom reached convergence.
+fit_mlogit <- function(data, formula, cluster = "firm", maxit = 500L, trace = FALSE) {
   if (!requireNamespace("nnet", quietly = TRUE)) stop("package 'nnet' is required")
+  if (!cluster %in% names(data) && "CompanyID" %in% names(data)) cluster <- "CompanyID"
   vars <- all.vars(formula)
   keep <- intersect(unique(c(vars, cluster, "sector", "Survey")), names(data))
   d <- data[, keep, drop = FALSE]
@@ -57,6 +63,7 @@ fit_mlogit <- function(data, formula, cluster = "CompanyID", maxit = 500L, trace
   attr(fit, "model_data") <- d
   attr(fit, "cluster")    <- cluster
   attr(fit, "formula")    <- formula
+  attr(fit, "converged")  <- isTRUE(fit$convergence == 0L)
   fit
 }
 
@@ -84,10 +91,16 @@ cluster_bootstrap_se <- function(fit, B = 200L, seed = 1L) {
   if (is.null(d) || is.null(cl)) stop("fit must come from fit_mlogit()")
   est <- flat_coef(fit); master <- names(est)
   ids <- unique(d[[cl]])
+  if (length(ids) < 2L) {
+    warning("cluster_bootstrap_se: fewer than 2 clusters; returning NA standard errors.")
+    return(data.frame(term = master, estimate = est, se = NA_real_, z = NA_real_,
+                      p = NA_real_, row.names = NULL))
+  }
   set.seed(seed)
   reps <- matrix(NA_real_, nrow = B, ncol = length(master), dimnames = list(NULL, master))
   for (b in seq_len(B)) {
-    samp <- sample(ids, length(ids), replace = TRUE)
+    # sample.int avoids sample()'s "single value n -> 1:n" shorthand when ids has length 1 or is numeric
+    samp <- ids[sample.int(length(ids), length(ids), replace = TRUE)]
     rows <- unlist(lapply(samp, function(i) which(d[[cl]] == i)), use.names = FALSE)
     db <- d[rows, , drop = FALSE]
     fb <- tryCatch(nnet::multinom(fo, data = db, maxit = 500L, trace = FALSE),
@@ -111,9 +124,17 @@ avg_marginal_effect <- function(fit, var, h = NULL) {
   d <- attr(fit, "model_data")
   if (!var %in% names(d)) stop(sprintf("'%s' not in model data", var))
   x <- d[[var]]
-  is_dummy <- all(x[!is.na(x)] %in% c(0, 1))
+  if (is.factor(x) || is.character(x))
+    stop(sprintf("avg_marginal_effect does not support the categorical variable '%s' ",
+                 var), "(e.g. the hazard factor); use hazard_profile() for duration effects.")
+  is_dummy <- is.numeric(x) && all(x[!is.na(x)] %in% c(0, 1))
   if (is_dummy) {
+    # Move from the base "no change" state (both direction dummies 0) to this direction = 1,
+    # holding the OPPOSITE-direction dummy at 0 so the counterfactual stays a feasible state.
+    opp <- if (grepl("_up$", var)) sub("_up$", "_dn", var)
+           else if (grepl("_dn$", var)) sub("_dn$", "_up", var) else NA_character_
     d0 <- d; d0[[var]] <- 0; d1 <- d; d1[[var]] <- 1
+    if (!is.na(opp) && opp %in% names(d)) { d0[[opp]] <- 0; d1[[opp]] <- 0 }
     p1 <- stats::predict(fit, newdata = d1, type = "probs")
     p0 <- stats::predict(fit, newdata = d0, type = "probs")
     ame <- colMeans(p1 - p0)
@@ -144,9 +165,16 @@ avg_marginal_effect <- function(fit, var, h = NULL) {
 count_r2 <- function(fit) {
   d <- attr(fit, "model_data")
   probs <- stats::predict(fit, newdata = d, type = "probs")
+  if (is.null(dim(probs))) {                 # binary outcome: multinom returns P(second level) vector
+    lv2 <- fit$lev; if (length(lv2) != 2L) lv2 <- c("0", "1")
+    probs <- cbind(1 - probs, probs); colnames(probs) <- lv2
+  }
   lev <- colnames(probs)
   pred <- lev[max.col(probs, ties.method = "first")]
-  actual <- as.character(d$outcome_f)
+  fo <- attr(fit, "formula")
+  respname <- if (!is.null(fo)) all.vars(fo)[1] else "outcome_f"
+  if (!respname %in% names(d)) respname <- "outcome_f"
+  actual <- as.character(d[[respname]])
   chg <- actual %in% c("up", "down")
   up  <- actual == "up"; dn <- actual == "down"
   n <- length(actual)

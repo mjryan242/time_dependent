@@ -20,10 +20,11 @@ test_that("dg_spec_formulas encodes the four nested specs", {
   fos <- dg_spec_formulas(blk)
   expect_named(fos, c("S1_Agg", "S2_Agg_Haz", "S3_Agg_Micro", "S4_Full"))
   lab <- function(f) attr(terms(f), "term.labels")
-  expect_false(any(grepl("dur_", lab(fos$S1_Agg))))          # no hazards in S1
-  expect_true(any(grepl("dur_", lab(fos$S2_Agg_Haz))))        # hazards in S2
-  expect_false(any(grepl("dur_", lab(fos$S3_Agg_Micro))))     # no hazards in S3
-  expect_true(all(c("cost_up", "dur_up") %in% lab(fos$S4_Full)))  # both in full
+  hz  <- function(f) "haz_dur" %in% lab(f)
+  expect_false(hz(fos$S1_Agg))                                # no hazards in S1
+  expect_true(hz(fos$S2_Agg_Haz))                             # hazards in S2
+  expect_false(hz(fos$S3_Agg_Micro))                          # no hazards in S3
+  expect_true("cost_up" %in% lab(fos$S4_Full) && hz(fos$S4_Full))  # both in full
 })
 
 test_that("a single multinom fit produces valid probabilities", {
@@ -47,11 +48,25 @@ test_that("run_dg_specs returns all four fits and a comparison table", {
   expect_gte(ll["S4_Full"], ll["S1_Agg"] - 1e-6)
 })
 
-test_that("average marginal effects sum to ~0 across the three outcomes", {
+test_that("average marginal effects sum to ~0, refuse factors, and hold a feasible state", {
   fit <- fit_mlogit(des_s, dg_spec_formulas(blk)$S4_Full)
-  ame <- avg_marginal_effect(fit, "cost_up")
+  ame <- avg_marginal_effect(fit, "cost_up")   # cost_dn is held at 0 (feasible move from 'same')
   expect_equal(nrow(ame), 3L)
   expect_lt(abs(sum(ame)), 1e-6)     # probabilities shift between outcomes, netting to zero
+  expect_error(avg_marginal_effect(fit, "haz_dur"), "hazard")   # factor var is refused
+})
+
+test_that("count_r2 handles a binary-outcome fit (regime missing a class)", {
+  d2 <- des_s[des_s$outcome_f %in% c("same", "up"), , drop = FALSE]
+  d2$outcome_f <- droplevels(d2$outcome_f)
+  fit <- fit_mlogit(d2, outcome_f ~ cost_up + cost_dn)
+  r <- count_r2(fit)                 # must not error on multinom's vector predict output
+  expect_true(is.finite(r$count_r2) && r$count_r2 >= 0 && r$count_r2 <= 1)
+})
+
+test_that("fits record convergence status", {
+  fit <- fit_mlogit(des_s, dg_spec_formulas(blk)$S2_Agg_Haz)
+  expect_true(isTRUE(attr(fit, "converged")))
 })
 
 test_that("firm cluster bootstrap returns finite positive SEs aligned to the coefficients", {

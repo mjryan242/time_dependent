@@ -26,9 +26,15 @@ test_that("ext1 regime decomposition returns a share per regime, ordered low->hi
 test_that("interaction formula adds moderator x (Haz, Micro) terms only", {
   fo <- interaction_formula(blk, "cpi_yoy")
   lab <- attr(terms(fo), "term.labels")
-  expect_true(any(grepl("^cpi_yoy:dur_", lab)))      # inflation x hazard
+  expect_true(any(grepl("^cpi_yoy:haz_dur$", lab)))  # inflation x hazard (single identified factor)
   expect_true(any(grepl("^cpi_yoy:cost_up$", lab)))  # inflation x micro
   expect_false(any(grepl("cpi_yoy:cpi_qoq_ann", lab)))  # not interacted with Agg
+})
+
+test_that("inflation-regime cut points place a boundary value in the higher regime", {
+  d <- data.frame(cpi_yoy = c(2, 3, 5, 7, 9), Survey = 1:5)
+  r <- add_inflation_regime(d, breaks = c(3, 7))
+  expect_equal(as.character(r$infl_regime), c("low", "mid", "mid", "high", "high"))
 })
 
 test_that("ext1 interaction model fits as a multinom with the interaction terms", {

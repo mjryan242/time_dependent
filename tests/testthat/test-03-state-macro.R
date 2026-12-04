@@ -15,11 +15,14 @@ test_that("micro dummies map directional responses correctly", {
   expect_true(all(f102$dsales_up == 0L))
 })
 
-test_that("up and down dummies are mutually exclusive and never both 1", {
+test_that("up and down dummies are mutually exclusive, and N/A responses become NA not neutral", {
   m <- add_micro_vars(spells)
-  expect_true(all(m$cost_up + m$cost_dn <= 1L))
-  expect_true(all(m$dsales_up + m$dsales_dn <= 1L))
-  expect_true(all(m$pexp_up + m$pexp_dn <= 1L))
+  expect_true(all(m$cost_up + m$cost_dn <= 1L, na.rm = TRUE))
+  expect_true(all(m$dsales_up + m$dsales_dn <= 1L, na.rm = TRUE))
+  expect_true(all(m$pexp_up + m$pexp_dn <= 1L, na.rm = TRUE))
+  # firm 106 reports N/A cost (code 4) at wave 3 -> the dummies are NA (missing), not 0/0 ("same")
+  r <- m[m$CompanyID == 106 & m$Survey == 3, ]
+  expect_true(is.na(r$cost_up) && is.na(r$cost_dn))
 })
 
 test_that("macro merge and lag attach the right quarter's values", {
@@ -41,15 +44,20 @@ test_that("uncertainty proxy is a per-quarter value in [0,1]", {
 
 test_that("build_design assembles micro + hazard + macro without dropping spell rows", {
   expect_equal(nrow(design), nrow(spells))
-  expect_true(all(c("cost_up", "dur_up", "cpi_yoy", "cpi_yoy_lag1", "outcome_f") %in% names(design)))
+  expect_true(all(c("cost_up", "haz_dur", "cpi_yoy", "cpi_yoy_lag1", "outcome_f") %in% names(design)))
 })
 
 test_that("dg_var_blocks lists the expected terms", {
   b <- dg_var_blocks()
-  expect_true(all(c("dur_up", "dur_dn") %in% b$Haz))
+  expect_equal(b$Haz, "haz_dur")               # single identified direction-by-duration factor
   expect_true("uncertainty" %in% b$Agg)
   expect_true(all(c("cost_up", "pexp_dn") %in% b$Micro))
   expect_true("cpi_yoy_lag1" %in% b$Agg)
+})
+
+test_that("macro joins reject duplicate wave keys", {
+  dup <- rbind(macro, macro[1, , drop = FALSE])
+  expect_error(add_macro_vars(add_micro_vars(spells), dup), "duplicate")
 })
 
 test_that("the Agg block carries production YoY (DG's four-series macro block)", {

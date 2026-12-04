@@ -41,7 +41,16 @@
 .process_run <- function(wave, price, tau_max, na_as_same) {
   n <- length(wave)
   eff <- price
-  if (na_as_same) eff[eff == QSBO_NA] <- QSBO_SAME
+  eff[is.na(eff)] <- QSBO_NA                         # a literal NA is treated as the N/A code
+  is_na <- eff == QSBO_NA
+  if (na_as_same && n > 0L) {
+    # DG's isolated-missing rule: a SINGLE N/A bounded by present responses on both sides is
+    # absorbed as "no change". A consecutive block of N/As, or an N/A at a run edge, is NOT
+    # absorbed -- it breaks the clock below, so no duration is counted across an unresolved gap.
+    prev_missing <- c(TRUE,  is_na[-n])               # out-of-run neighbours count as missing
+    next_missing <- c(is_na[-1], TRUE)
+    eff[is_na & !prev_missing & !next_missing] <- QSBO_SAME
+  }
 
   row <- integer(n); spell <- character(n); tau <- integer(n)
   outc <- integer(n); sstart <- integer(n)
@@ -50,6 +59,10 @@
 
   for (i in seq_len(n)) {
     w <- wave[i]; o <- eff[i]
+    if (o == QSBO_NA) {                 # unresolved missing: break the clock, never bridge it
+      last_dir <- NA_character_; last_wave <- NA_integer_; spell_start <- NA_integer_
+      next
+    }
     if (!is.na(last_dir)) {
       k <- k + 1L
       row[k] <- i; spell[k] <- last_dir; tau[k] <- w - last_wave
@@ -95,6 +108,7 @@ build_spells <- function(panel, tau_max = 16L, na_as_same = TRUE) {
     data.frame(
       sector      = src$sector,
       CompanyID   = src$CompanyID,
+      firm        = paste(src$sector, src$CompanyID, sep = ":"),  # whole-firm key (clustering)
       firm_run    = src$firm_run,
       Survey      = src$Survey,
       spell_dir   = res$spell_dir,
@@ -123,7 +137,8 @@ build_spells <- function(panel, tau_max = 16L, na_as_same = TRUE) {
 }
 
 .empty_spells <- function() {
-  data.frame(sector = character(0), CompanyID = integer(0), firm_run = character(0),
+  data.frame(sector = character(0), CompanyID = integer(0), firm = character(0),
+             firm_run = character(0),
              Survey = integer(0), spell_dir = character(0), spell_start = integer(0),
              tau = integer(0), tau_capped = integer(0), outcome = character(0),
              spell_id = character(0), spell_ended = logical(0), Weight = numeric(0),
@@ -140,13 +155,16 @@ build_spells <- function(panel, tau_max = 16L, na_as_same = TRUE) {
 #' equation x factor crossing documented at the top of this file.
 #'
 #' @param spells output of build_spells().
-#' @param tau_max duration cap (should match build_spells()).
-#' @return spells with added factor columns dur_up, dur_dn (reference level "none"), and an
-#'         ordered factor `outcome_f` with levels up/same/down (base = "same").
+#' @param tau_max duration cap (should match build_spells(); durations above it are re-pooled here,
+#'   so a smaller value does not silently map later durations to missing factor levels).
+#' @return spells with: dur_up, dur_dn (reference "none", kept for the empirical hazard table and
+#'         back-compatibility); `haz_dur`, the identified single direction-by-duration factor used
+#'         in estimation; and the ordered factor `outcome_f` (levels up/same/down, base "same").
 make_hazard_dummies <- function(spells, tau_max = 16L) {
+  tc <- pmin(spells$tau_capped, tau_max)             # re-cap so tau_max < build cap stays coherent
   lv <- c("none", as.character(seq_len(tau_max)))
-  up_val <- ifelse(spells$spell_dir == "up",   as.character(spells$tau_capped), "none")
-  dn_val <- ifelse(spells$spell_dir == "down", as.character(spells$tau_capped), "none")
+  up_val <- ifelse(spells$spell_dir == "up",   as.character(tc), "none")
+  dn_val <- ifelse(spells$spell_dir == "down", as.character(tc), "none")
   # drop duration levels with no observations so multinom does not fit all-zero dummy columns;
   # keep "none" as the reference whenever it is present.
   mk <- function(v) {
@@ -156,6 +174,20 @@ make_hazard_dummies <- function(spells, tau_max = 16L) {
   }
   spells$dur_up <- mk(up_val)
   spells$dur_dn <- mk(dn_val)
+  # IDENTIFIED hazard parameterisation. dur_up + dur_dn as two factors are exactly collinear with
+  # the intercept: every risk-set row is in exactly one spell direction, so across the two factors
+  # exactly one non-"none" dummy is active and the dummies sum to 1. multinom then returns
+  # non-identified individual hazard coefficients (and the moderator interactions inherit the
+  # aliasing). A single direction-by-duration factor with one POPULATED reference cell restores an
+  # identified baseline; predicted probabilities -- hence Count R2 / Shapley / the hazard figures --
+  # are unchanged, only the coefficients become interpretable. See the H1-H4 mapping at the top.
+  cell <- ifelse(spells$spell_dir == "up", paste0("up", tc), paste0("dn", tc))
+  hz <- factor(cell)
+  if (nlevels(hz) > 1L) {
+    ref <- names(which.max(table(hz)))               # most populated cell = stable baseline
+    hz <- stats::relevel(hz, ref = ref)
+  }
+  spells$haz_dur <- hz
   spells$outcome_f <- stats::relevel(factor(spells$outcome, levels = c("up", "same", "down")),
                                      ref = "same")
   spells
