@@ -1,0 +1,40 @@
+# ============================================================================
+# CONFIDENTIAL NZIER QSBO MICRODATA — MUST NEVER BE COMMITTED OR PUSHED
+# Blocked by folder AND by filename pattern as defence in depth.
+# ============================================================================
+data/
+*_2026.csv
+MB_2026.csv
+Merchants_2026.csv
+Services_2026.csv
+
+# ----------------------------------------------------------------------------
+# Elsevier copyrighted materials (excluded per author's instruction)
+# ----------------------------------------------------------------------------
+1-s2.0-S0014292122001994-main.pdf
+1-s2.0-S0014292122001994-mmc1/
+
+# ----------------------------------------------------------------------------
+# Working-paper manuscript draft (excluded per author's instruction)
+# ----------------------------------------------------------------------------
+main_jcmb_updated2026data*.tex
+*.tex
+
+# ----------------------------------------------------------------------------
+# R session / run artifacts (not source)
+# ----------------------------------------------------------------------------
+Rplots.pdf
+**/Rplots.pdf
+.Rhistory
+.RData
+.Rapp.history
+.Rproj.user/
+*.Rproj
+
+# ----------------------------------------------------------------------------
+# OS / editor cruft
+# ----------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+*~
